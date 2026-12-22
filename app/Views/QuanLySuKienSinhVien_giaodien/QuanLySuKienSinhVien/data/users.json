@@ -1,0 +1,19 @@
+[
+    {
+        "id": 1,
+        "name": "Quản trị viên",
+        "student_id": "ADMIN",
+        "email": "admin@gmail.com",
+        "password": "$2y$12$tIjQOMT\/V2q0E2.UPNsmAOPIqAuAMBpQX2asNZxxitfzQaWpMddBq",
+        "role": "admin"
+    },
+    {
+        "id": 2,
+        "name": "BTC CLB Tin học",
+        "student_id": "BTC01",
+        "email": "btc@gmail.com",
+        "password": "$2y$12$J6GgqIvadbIMZ6nC9bDFnu7Fx2iuAAQsyA9UFSpjO6JrklcDiWwoW",
+        "role": "organizer",
+        "club_id": 1
+    }
+]

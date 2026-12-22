@@ -1,0 +1,32 @@
+[
+    {
+        "id": 101,
+        "name": "Ngày hội CLB IT",
+        "date": "2026-12-25",
+        "time": "08:00 - 11:00",
+        "place": "Hội trường A",
+        "description": "Gặp gỡ, giao lưu và khám phá các câu lạc bộ công nghệ.",
+        "status": "Sắp diễn ra",
+        "club_id": 1
+    },
+    {
+        "id": 102,
+        "name": "Workshop Kỹ năng mềm",
+        "date": "2026-12-28",
+        "time": "14:00 - 16:00",
+        "place": "Phòng 101",
+        "description": "Rèn luyện kỹ năng giao tiếp và làm việc nhóm.",
+        "status": "Sắp diễn ra",
+        "club_id": 2
+    },
+    {
+        "id": 103,
+        "name": "Gala Chào tân sinh viên",
+        "date": "2027-01-05",
+        "time": "18:00 - 21:00",
+        "place": "Sân trường",
+        "description": "Đêm giao lưu văn nghệ và kết nối sinh viên.",
+        "status": "Sắp diễn ra",
+        "club_id": 2
+    }
+]
