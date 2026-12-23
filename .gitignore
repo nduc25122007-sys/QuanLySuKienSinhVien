@@ -3,3 +3,5 @@ config/database.php
 Thumbs.db
 .vscode/
 .idea/
+database/data/users.json
+database/data/registrations.json
