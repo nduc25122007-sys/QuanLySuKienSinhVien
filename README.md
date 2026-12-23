@@ -31,3 +31,9 @@
    ```bash
    git clone [https://github.com/](https://github.com/)<username-nhom-truong>/QuanLySuKienSinhVien.git
    cd QuanLySuKienSinhVien
+## Vai trò & Tài khoản mẫu
+- **Khách:** xem và lọc sự kiện (không cần đăng nhập).
+- **Thành viên:** đăng ký, hủy đăng ký trước hạn.
+- **Ban tổ chức** (`btc@gmail.com` / `btc123`): quản lý sự kiện, người tham gia, điểm danh của CLB mình.
+- **Admin** (`admin@gmail.com` / `admin123`): quản lý CLB, tài khoản và toàn bộ sự kiện.
+   
