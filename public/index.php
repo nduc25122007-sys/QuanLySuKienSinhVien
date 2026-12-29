@@ -6,12 +6,15 @@ session_start();
 date_default_timezone_set('Asia/Ho_Chi_Minh');
 
 $rootDir = dirname(__DIR__);
+require_once $rootDir . '/app/Core/Database.php';
 require_once $rootDir . '/app/Helpers/functions.php';
 require_once $rootDir . '/app/Controllers/AuthController.php';
 require_once $rootDir . '/app/Controllers/EventController.php';
 require_once $rootDir . '/app/Controllers/AttendanceController.php';
 require_once $rootDir . '/app/Controllers/ClubController.php';
 require_once $rootDir . '/app/Controllers/UserController.php';
+
+$pdo = Database::connect();
 
 // Nạp dữ liệu demo từ database/data/ (chỉ tạo mới file khi chưa tồn tại)
 $users = loadJson('users.json', [[
@@ -85,6 +88,32 @@ if (!empty($_SESSION['user']['id'])) {
     }
 }
 
+if ($user !== null) {
+
+    $sql = 'SELECT id
+            FROM users
+            WHERE student_code = ?';
+
+    $stmt = $pdo->prepare($sql);
+
+    $stmt->execute([
+        $user['student_id']
+    ]);
+
+    $databaseUser = $stmt->fetch();
+
+    if ($databaseUser) {
+
+        $user['id'] = (int)$databaseUser['id'];
+
+    } else {
+
+        unset($_SESSION['user']);
+
+        $user = null;
+    }
+}
+
 $isLoggedIn = $user !== null;
 $isAdmin = $isLoggedIn && $user['role'] === 'admin';
 $isManager = $isLoggedIn && in_array($user['role'], ['admin', 'organizer'], true);
@@ -99,6 +128,55 @@ unset($_SESSION['flash'], $_SESSION['flash_type']);
 $page = (string)($_GET['page'] ?? ($isManager ? 'dashboard' : 'events'));
 $errors = [];
 $old = [];
+
+$sql = 'SELECT * FROM events';
+
+$stmt = $pdo->query($sql);
+
+$events = $stmt->fetchAll();
+
+foreach ($events as &$event) {
+
+    $event['name'] = $event['title'];
+
+    $event['date'] = date(
+        'Y-m-d',
+        strtotime($event['start_at'])
+    );
+
+    $event['time'] =
+        date('H:i', strtotime($event['start_at']))
+        . ' - ' .
+        date('H:i', strtotime($event['end_at']));
+
+    $event['place'] = $event['location'];
+
+    $event['deadline'] = $event['register_deadline'];
+
+    $event['open'] = $event['status'] === 'open';
+}
+
+unset($event);
+
+$sql = "SELECT
+            event_id,
+            user_id,
+            registered_at,
+            attended_at
+        FROM registrations
+        WHERE status = 'registered'";
+
+$stmt = $pdo->query($sql);
+
+$registrations = $stmt->fetchAll();
+
+foreach ($registrations as &$registration) {
+
+    $registration['attended'] =
+        $registration['attended_at'] !== null;
+}
+
+unset($registration);
 
 // Định tuyến xử lý POST (kiểm tra CSRF cho mọi form thay đổi dữ liệu)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -135,7 +213,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             done('dashboard', 'Thao tác không hợp lệ.', [], 'error');
         }
     } elseif (in_array($action, ['join_event', 'cancel_registration'], true)) {
-        handleStudentEventAction($action, $events, $registrations, $user);
+        handleStudentEventAction($action, $pdo, $user);
     } else {
         done('events', 'Bạn không có quyền thực hiện thao tác này.', [], 'error');
     }

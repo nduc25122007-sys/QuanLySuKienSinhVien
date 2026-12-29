@@ -5,60 +5,163 @@ declare(strict_types=1);
 /**
  * Xử lý đăng ký và hủy đăng ký sự kiện cho Thành viên (Sinh viên).
  */
-function handleStudentEventAction(string $action, array $events, array &$registrations, array $user): void {
+function handleStudentEventAction(
+    string $action,
+    PDO $pdo,
+    array $user
+): void {
     $eventId = (int)($_POST['event_id'] ?? $_POST['id'] ?? 0);
     $userId = (int)$user['id'];
-    $ev = find($events, $eventId);
 
-    if (!$ev) {
-        done('events', 'Không tìm thấy sự kiện.', [], 'error');
+    if ($eventId <= 0) {
+        done('events', 'Mã sự kiện không hợp lệ.', [], 'error');
     }
 
-    if ($action === 'join_event') {
-        if (registered($registrations, $eventId, $userId)) {
-            done('my_events', 'Bạn đã đăng ký sự kiện này rồi.', [], 'error');
-        }
-        $reason = closedReason($ev, $registrations);
-        if ($reason !== '') {
-            done('events', 'Sự kiện không còn nhận đăng ký (' . $reason . ').', [], 'error');
-        }
-        $registrations[] = [
-            'event_id' => $eventId,
-            'user_id' => $userId,
-            'attended' => false,
-            'registered_at' => date('Y-m-d H:i:s'),
-        ];
-        saveJson('registrations.json', $registrations);
-        done('my_events', 'Đăng ký tham gia thành công!');
-    }
+    try {
+        $pdo->beginTransaction();
 
-    if ($action === 'cancel_registration') {
-        $deadline = (string)($ev['deadline'] ?? $ev['date'] ?? '');
-        if ($deadline !== '' && date('Y-m-d') > $deadline) {
-            done('my_events', 'Đã quá hạn hủy đăng ký.', [], 'error');
+        $sql = 'SELECT * FROM events WHERE id = ? FOR UPDATE';
+
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([$eventId]);
+
+        $event = $stmt->fetch();
+
+        if (!$event) {
+            $pdo->rollBack();
+            done('events', 'Không tìm thấy sự kiện.', [], 'error');
         }
 
-        $foundIndex = null;
-        foreach ($registrations as $idx => $r) {
-            if ((int)$r['event_id'] === $eventId && (int)$r['user_id'] === $userId) {
-                $foundIndex = $idx;
-                break;
+        $sql = 'SELECT * FROM registrations
+                WHERE event_id = ? AND user_id = ?
+                FOR UPDATE';
+
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([$eventId, $userId]);
+
+        $registration = $stmt->fetch();
+
+        if ($action === 'join_event') {
+
+            if ($event['status'] !== 'open') {
+                $pdo->rollBack();
+                done('events', 'Sự kiện đã đóng đăng ký.', [], 'error');
             }
-        }
-        if ($foundIndex === null) {
-            done('my_events', 'Bạn chưa đăng ký sự kiện này.', [], 'error');
-        }
-        if (!empty($registrations[$foundIndex]['attended'])) {
-            done('my_events', 'Không thể hủy vì bạn đã được điểm danh.', [], 'error');
+
+            if (strtotime($event['register_deadline']) < time()) {
+                $pdo->rollBack();
+                done('events', 'Đã hết hạn đăng ký.', [], 'error');
+            }
+
+            if ($registration &&
+                $registration['status'] === 'registered') {
+
+                $pdo->rollBack();
+                done('my_events', 'Bạn đã đăng ký sự kiện này rồi.', [], 'error');
+            }
+
+            $sql = 'SELECT COUNT(*)
+                    FROM registrations
+                    WHERE event_id = ?
+                    AND status = ?';
+
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute([$eventId, 'registered']);
+
+            $total = (int)$stmt->fetchColumn();
+
+            if ($event['capacity'] > 0 &&
+                $total >= $event['capacity']) {
+
+                $pdo->rollBack();
+                done('events', 'Sự kiện đã hết chỗ.', [], 'error');
+            }
+
+            if ($registration) {
+                $sql = 'UPDATE registrations
+                        SET status = ?,
+                            registered_at = NOW(),
+                            cancelled_at = NULL
+                        WHERE id = ?';
+
+                $stmt = $pdo->prepare($sql);
+
+                $stmt->execute([
+                    'registered',
+                    $registration['id']
+                ]);
+
+            } else {
+                $sql = 'INSERT INTO registrations
+                        (event_id, user_id, status)
+                        VALUES (?, ?, ?)';
+
+                $stmt = $pdo->prepare($sql);
+
+                $stmt->execute([
+                    $eventId,
+                    $userId,
+                    'registered'
+                ]);
+            }
+
+            $pdo->commit();
+
+            done('my_events', 'Đăng ký thành công!');
         }
 
-        unset($registrations[$foundIndex]);
-        $registrations = array_values($registrations);
-        saveJson('registrations.json', $registrations);
-        done('my_events', 'Đã hủy đăng ký thành công.');
+        if ($action === 'cancel_registration') {
+
+            if (!$registration ||
+                $registration['status'] !== 'registered') {
+
+                $pdo->rollBack();
+                done('my_events', 'Bạn chưa đăng ký sự kiện này.', [], 'error');
+            }
+
+            if (strtotime($event['register_deadline']) < time()) {
+                $pdo->rollBack();
+                done('my_events', 'Đã quá hạn hủy đăng ký.', [], 'error');
+            }
+
+            if ($registration['attended_at'] !== null) {
+                $pdo->rollBack();
+                done('my_events', 'Bạn đã được điểm danh.', [], 'error');
+            }
+
+            $sql = 'UPDATE registrations
+                    SET status = ?,
+                        cancelled_at = NOW()
+                    WHERE event_id = ?
+                    AND user_id = ?';
+
+            $stmt = $pdo->prepare($sql);
+
+            $stmt->execute([
+                'cancelled',
+                $eventId,
+                $userId
+            ]);
+
+            $pdo->commit();
+
+            done('my_events', 'Hủy đăng ký thành công!');
+        }
+
+        $pdo->rollBack();
+
+        done('events', 'Thao tác không hợp lệ.', [], 'error');
+
+    } catch (PDOException $e) {
+
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
+        error_log($e->getMessage());
+
+        done('events', 'Có lỗi xảy ra khi xử lý đăng ký.', [], 'error');
     }
-
-    done('events', 'Thao tác không hợp lệ.', [], 'error');
 }
 
 /**
