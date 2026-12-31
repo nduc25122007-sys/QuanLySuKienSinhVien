@@ -142,12 +142,14 @@ foreach ($events as &$event) {
 unset($event);
 
 $sql = "SELECT
-            event_id,
-            user_id,
-            registered_at,
-            attended_at
-        FROM registrations
-        WHERE status = 'registered'";
+    r.event_id,
+    r.user_id,
+    u.student_code AS student_id,
+    r.registered_at,
+    r.attended_at
+FROM registrations r
+JOIN users u ON u.id = r.user_id
+WHERE r.status = 'registered'";
 
 $stmt = $pdo->query($sql);
 
