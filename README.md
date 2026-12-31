@@ -20,7 +20,13 @@
 - **Frontend:** HTML5, CSS3, JavaScript (Fetch API xử lý đăng ký/điểm danh bất đồng bộ)
 
 ## 4. Hướng dẫn cài đặt và chạy local
-
+1. Đặt thư mục dự án vào `C:\xampp\htdocs\QuanLySuKienSinhVien`.
+2. Bật Apache và MySQL trong XAMPP.
+3. Trong phpMyAdmin, import `database/schema.sql` rồi `database/seed.sql`.
+   Lưu ý: schema.sql xóa dữ liệu cũ.
+4. Sao chép `config/database.example.php` thành `config/database.php`,
+   sửa cổng và mật khẩu nếu cần.
+5. Mở http://localhost/QuanLySuKienSinhVien/public/
 ### Yêu cầu môi trường
 - PHP >= 8.0 (bật extension `pdo_mysql`)
 - MySQL >= 8.0 hoặc MariaDB >= 10.4 (XAMPP / Laragon)
@@ -34,8 +40,22 @@
 ## Vai trò & Tài khoản mẫu
 - **Khách:** xem và lọc sự kiện (không cần đăng nhập).
 - **Thành viên:** đăng ký, hủy đăng ký trước hạn.
-- **Ban tổ chức** (`btc@gmail.com` / `btc123`): quản lý sự kiện, người tham gia, điểm danh của CLB mình.
-- **Admin** (`admin@gmail.com` / `admin123`): quản lý CLB, tài khoản và toàn bộ sự kiện.
+- **Ban tổ chức** : quản lý sự kiện, người tham gia, điểm danh của CLB mình.
+- **Admin** : quản lý CLB, tài khoản và toàn bộ sự kiện.
+- Tài khoản demo (mật khẩu: Demo@123)
+- Admin: `admin@example.com`
+- Ban tổ chức: `btc.tinhoc@example.com`, `btc.kynang@example.com`
+- Sinh viên: `sv1@example.com`, `sv2@example.com`, `sv3@example.com`
+
+### Chức năng đã có
+-Đăng ký, đăng nhập, phân quyền; quản lý CLB, sự kiện, tài khoản;
+đăng ký và hủy sự kiện; điểm danh; lọc sự kiện.
+### Route
+- GET `?page=`: events, login, register, my_events, dashboard,
+  event_form, attendance, clubs, users
+- POST `action=`: register_account, login, logout, join_event,
+  cancel_registration, save_event, toggle_event, delete_event,
+  attendance, save_club, delete_club, set_role, toggle_user
    
 Mặc định dự án sử dụng cổng MySQL 3306.
 Nếu máy sử dụng cổng khác, cần điều chỉnh cấu hình kết nối database.
