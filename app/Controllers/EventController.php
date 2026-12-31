@@ -178,142 +178,182 @@ function handleManageEventAction(
     int $myClub,
     callable $own
 ): array {
-    $id = (int)($_POST['id'] ?? 0);
-    $existing = $id > 0 ? find($events, $id) : null;
+    global $pdo, $user;
 
-    if ($action === 'toggle_event' || $action === 'delete_event') {
-        if (!$existing || !$own($existing)) {
-            done('events', 'Bạn không có quyền thao tác với sự kiện này.', [], 'error');
-        }
+$id = (int)($_POST['id'] ?? 0);
+$existing = $id > 0 ? find($events, $id) : null;
+
+if ($action === 'toggle_event' || $action === 'delete_event') {
+    if (!$existing || !$own($existing)) {
+        done('events', 'Bạn không có quyền thao tác với sự kiện này.', [], 'error');
+    }
+
+    try {
         if ($action === 'toggle_event') {
-            foreach ($events as &$ev) {
-                if ((int)$ev['id'] === $id) {
-                    $ev['open'] = !($ev['open'] ?? true);
-                    break;
-                }
-            }
-            unset($ev);
-            saveJson('events.json', $events);
+            $status = $existing['open'] ? 'closed' : 'open';
+
+            $stmt = $pdo->prepare(
+                'UPDATE events SET status = ? WHERE id = ?'
+            );
+
+            $stmt->execute([$status, $id]);
+
             done('events', 'Đã đổi trạng thái đăng ký.');
         }
-        $events = array_values(array_filter($events, fn(array $ev): bool => (int)$ev['id'] !== $id));
-        $registrations = array_values(array_filter($registrations, fn(array $r): bool => (int)$r['event_id'] !== $id));
-        saveJson('events.json', $events);
-        saveJson('registrations.json', $registrations);
+
+        $stmt = $pdo->prepare('DELETE FROM events WHERE id = ?');
+        $stmt->execute([$id]);
+
         done('events', 'Đã xóa sự kiện.');
+
+    } catch (PDOException $e) {
+        error_log($e->getMessage());
+        done('events', 'Không thể thực hiện thao tác.', [], 'error');
+    }
+}
+
+if ($action === 'save_event') {
+    if ($id > 0 && (!$existing || !$own($existing))) {
+        done('events', 'Bạn không có quyền chỉnh sửa sự kiện này.', [], 'error');
     }
 
-    if ($action === 'save_event') {
-        if ($id > 0 && (!$existing || !$own($existing))) {
-            done('dashboard', 'Bạn không có quyền chỉnh sửa sự kiện này.', [], 'error');
+    $name = trim($_POST['name'] ?? '');
+    $clubId = $isAdmin ? (int)($_POST['club_id'] ?? 0) : $myClub;
+    $date = trim($_POST['date'] ?? '');
+    $time = trim($_POST['time'] ?? '');
+    $deadline = trim($_POST['deadline'] ?? '');
+    $capacityRaw = trim($_POST['capacity'] ?? '0');
+    $place = trim($_POST['place'] ?? '');
+    $description = trim($_POST['description'] ?? '');
+
+    $old = [
+        'id' => $id,
+        'name' => $name,
+        'club_id' => $clubId,
+        'date' => $date,
+        'time' => $time,
+        'deadline' => $deadline,
+        'capacity' => $capacityRaw,
+        'place' => $place,
+        'description' => $description
+    ];
+
+    $errors = [];
+
+    if (mb_strlen($name) < 3 || mb_strlen($name) > 150) {
+        $errors['name'] = 'Tên sự kiện phải từ 3 đến 150 ký tự.';
+    }
+
+    if (!find($clubs, $clubId)) {
+        $errors['club_id'] = 'Câu lạc bộ không hợp lệ.';
+    }
+
+    if (!isValidDate($date)) {
+        $errors['date'] = 'Ngày tổ chức không hợp lệ.';
+    }
+
+    if (!isValidDate($deadline) || $deadline > $date) {
+        $errors['deadline'] = 'Hạn đăng ký không hợp lệ.';
+    }
+
+    if (!preg_match('/^([0-2][0-9]:[0-5][0-9])\s*-\s*([0-2][0-9]:[0-5][0-9])$/', $time, $matches)) {
+        $errors['time'] = 'Nhập thời gian theo dạng 08:00 - 11:00.';
+    } else {
+        $startTime = $matches[1];
+        $endTime = $matches[2];
+
+        if ($startTime >= $endTime || substr($startTime, 0, 2) > 23 || substr($endTime, 0, 2) > 23) {
+            $errors['time'] = 'Giờ kết thúc phải sau giờ bắt đầu.';
         }
+    }
 
-        $name = trim((string)($_POST['name'] ?? ''));
-        $clubId = $isAdmin ? (int)($_POST['club_id'] ?? 0) : $myClub;
-        $date = trim((string)($_POST['date'] ?? ''));
-        $time = trim((string)($_POST['time'] ?? ''));
-        $deadline = trim((string)($_POST['deadline'] ?? ''));
-        $capacityRaw = trim((string)($_POST['capacity'] ?? '0'));
-        $place = trim((string)($_POST['place'] ?? ''));
-        $description = trim((string)($_POST['description'] ?? ''));
+    if (!ctype_digit($capacityRaw) || (int)$capacityRaw > 100000) {
+        $errors['capacity'] = 'Số chỗ không hợp lệ.';
+    }
 
-        $old = [
-            'id' => $existing ? $id : 0,
-            'name' => $name,
-            'club_id' => $clubId,
-            'date' => $date,
-            'time' => $time,
-            'deadline' => $deadline,
-            'capacity' => $capacityRaw,
-            'place' => $place,
-            'description' => $description,
+    $capacity = (int)$capacityRaw;
+
+    if ($existing && $capacity > 0 && $capacity < total($registrations, $id)) {
+        $errors['capacity'] = 'Số chỗ nhỏ hơn số người đã đăng ký.';
+    }
+
+    if ($place === '' || mb_strlen($place) > 150) {
+        $errors['place'] = 'Địa điểm không hợp lệ.';
+    }
+
+    if (mb_strlen($description) > 1000) {
+        $errors['description'] = 'Mô tả tối đa 1000 ký tự.';
+    }
+
+    if ($errors) {
+        return [
+            'errors' => $errors,
+            'old' => $old,
+            'page' => 'event_form'
         ];
-
-        $errors = [];
-
-        $nameLen = mb_strlen($name, 'UTF-8');
-        if ($name === '') {
-            $errors['name'] = 'Vui lòng nhập tên sự kiện.';
-        } elseif ($nameLen < 3 || $nameLen > 150) {
-            $errors['name'] = 'Tên sự kiện phải từ 3 đến 150 ký tự.';
-        }
-
-        if (!find($clubs, $clubId)) {
-            $errors['club_id'] = 'Vui lòng chọn câu lạc bộ tổ chức hợp lệ.';
-        }
-
-        if ($date === '') {
-            $errors['date'] = 'Vui lòng chọn ngày tổ chức.';
-        } elseif (!isValidDate($date)) {
-            $errors['date'] = 'Ngày tổ chức không hợp lệ.';
-        }
-
-        if ($time === '') {
-            $errors['time'] = 'Vui lòng nhập khung thời gian.';
-        } elseif (mb_strlen($time, 'UTF-8') > 50) {
-            $errors['time'] = 'Khung thời gian không được vượt quá 50 ký tự.';
-        }
-
-        if ($deadline === '') {
-            $errors['deadline'] = 'Vui lòng chọn hạn đăng ký.';
-        } elseif (!isValidDate($deadline)) {
-            $errors['deadline'] = 'Hạn đăng ký không hợp lệ.';
-        } elseif (!isset($errors['date']) && $deadline > $date) {
-            $errors['deadline'] = 'Hạn đăng ký không được sau ngày tổ chức.';
-        }
-
-        $capacity = 0;
-        if ($capacityRaw === '') {
-            $capacity = 0;
-        } elseif (!ctype_digit($capacityRaw)) {
-            $errors['capacity'] = 'Số chỗ phải là số nguyên không âm (0 = không giới hạn).';
-        } else {
-            $capacity = (int)$capacityRaw;
-            if ($capacity > 100000) {
-                $errors['capacity'] = 'Số chỗ tối đa không hợp lệ.';
-            } elseif ($existing && $capacity > 0 && $capacity < total($registrations, $id)) {
-                $errors['capacity'] = 'Số chỗ nhỏ hơn số người đã đăng ký (' . total($registrations, $id) . ').';
-            }
-        }
-
-        if ($place === '') {
-            $errors['place'] = 'Vui lòng nhập địa điểm.';
-        } elseif (mb_strlen($place, 'UTF-8') > 150) {
-            $errors['place'] = 'Địa điểm không được vượt quá 150 ký tự.';
-        }
-
-        if (mb_strlen($description, 'UTF-8') > 1000) {
-            $errors['description'] = 'Mô tả không được vượt quá 1000 ký tự.';
-        }
-
-        if (!$errors) {
-            $item = [
-                'id' => $existing ? $id : nextId($events, 101),
-                'name' => $name,
-                'club_id' => $clubId,
-                'date' => $date,
-                'time' => $time,
-                'deadline' => $deadline,
-                'capacity' => $capacity,
-                'place' => $place,
-                'description' => $description,
-                'open' => $existing ? (bool)($existing['open'] ?? true) : true,
-                'status' => $existing ? (string)($existing['status'] ?? 'Sắp diễn ra') : 'Sắp diễn ra',
-            ];
-            if ($existing) {
-                $events = array_map(
-                    fn(array $ev): array => (int)$ev['id'] === $id ? $item : $ev,
-                    $events
-                );
-            } else {
-                $events[] = $item;
-            }
-            saveJson('events.json', $events);
-            done('events', $existing ? 'Đã cập nhật sự kiện.' : 'Đã thêm sự kiện mới.');
-        }
-
-        return ['errors' => $errors, 'old' => $old, 'page' => 'event_form'];
     }
 
-    done('events', 'Thao tác không hợp lệ.', [], 'error');
+    $startAt = $date . ' ' . $startTime . ':00';
+    $endAt = $date . ' ' . $endTime . ':00';
+    $deadlineAt = $deadline . ' 00:00:00';
+
+    try {
+        if ($existing) {
+            $sql = 'UPDATE events SET
+                    title = ?,
+                    club_id = ?,
+                    start_at = ?,
+                    end_at = ?,
+                    register_deadline = ?,
+                    capacity = ?,
+                    location = ?,
+                    description = ?
+                    WHERE id = ?';
+
+            $stmt = $pdo->prepare($sql);
+
+            $stmt->execute([
+                $name,
+                $clubId,
+                $startAt,
+                $endAt,
+                $deadlineAt,
+                $capacity,
+                $place,
+                $description,
+                $id
+            ]);
+
+            done('events', 'Đã cập nhật sự kiện.');
+        }
+
+        $sql = 'INSERT INTO events
+                (title, club_id, created_by, start_at, end_at,
+                 register_deadline, capacity, location, description, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+
+        $stmt = $pdo->prepare($sql);
+
+        $stmt->execute([
+            $name,
+            $clubId,
+            (int)$user['id'],
+            $startAt,
+            $endAt,
+            $deadlineAt,
+            $capacity,
+            $place,
+            $description,
+            'open'
+        ]);
+
+        done('events', 'Đã thêm sự kiện mới.');
+
+    } catch (PDOException $e) {
+        error_log($e->getMessage());
+        done('event_form', 'Không thể lưu sự kiện.', [], 'error');
+    }
+}
+
+done('events', 'Thao tác không hợp lệ.', [], 'error');
 }
