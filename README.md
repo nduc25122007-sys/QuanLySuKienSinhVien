@@ -42,7 +42,7 @@
 - **Thành viên:** đăng ký, hủy đăng ký trước hạn.
 - **Ban tổ chức** : quản lý sự kiện, người tham gia, điểm danh của CLB mình.
 - **Admin** : quản lý CLB, tài khoản và toàn bộ sự kiện.
-- Tài khoản demo (mật khẩu: Demo@123)
+- Tài khoản demo (mật khẩu chung: `Demo@123`)
 - Admin: `admin@example.com`
 - Ban tổ chức: `btc.tinhoc@example.com`, `btc.kynang@example.com`
 - Sinh viên: `sv1@example.com`, `sv2@example.com`, `sv3@example.com`
