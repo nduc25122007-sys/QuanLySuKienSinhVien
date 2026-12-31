@@ -37,3 +37,5 @@
 - **Ban tổ chức** (`btc@gmail.com` / `btc123`): quản lý sự kiện, người tham gia, điểm danh của CLB mình.
 - **Admin** (`admin@gmail.com` / `admin123`): quản lý CLB, tài khoản và toàn bộ sự kiện.
    
+Mặc định dự án sử dụng cổng MySQL 3306.
+Nếu máy sử dụng cổng khác, cần điều chỉnh cấu hình kết nối database.
