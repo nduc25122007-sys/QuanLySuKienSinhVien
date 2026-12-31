@@ -16,84 +16,64 @@ require_once $rootDir . '/app/Controllers/UserController.php';
 
 $pdo = Database::connect();
 
-// Nạp dữ liệu demo từ database/data/ (chỉ tạo mới file khi chưa tồn tại)
-$users = loadJson('users.json', [[
-    'id' => 1,
-    'name' => 'Quản trị viên',
-    'student_id' => 'ADMIN',
-    'email' => 'admin@gmail.com',
-    'password' => password_hash('admin123', PASSWORD_DEFAULT),
-    'role' => 'admin',
-    'club_id' => 0,
-]]);
+// Lấy danh sách người dùng từ MySQL
+$sql = 'SELECT
+            id,
+            student_code AS student_id,
+            full_name AS name,
+            email,
+            password_hash AS password,
+            role,
+            club_id,
+            is_locked AS locked
+        FROM users';
 
-$registrations = loadJson('registrations.json', []);
+$users = $pdo->query($sql)->fetchAll();
 
-$clubs = loadJson('clubs.json', [
-    ['id' => 1, 'name' => 'CLB Tin học', 'leader' => 'Chưa cập nhật', 'description' => 'Lập trình và công nghệ.'],
-    ['id' => 2, 'name' => 'CLB Kỹ năng', 'leader' => 'Chưa cập nhật', 'description' => 'Rèn luyện kỹ năng mềm.'],
-]);
+// Lấy danh sách câu lạc bộ từ MySQL
+$sql = 'SELECT id, name, leader, description
+        FROM clubs';
 
-// Khởi tạo tài khoản demo nếu chưa tồn tại
+$clubs = $pdo->query($sql)->fetchAll();
 
-if (!in_array('BTC01', array_column($users, 'student_id'), true)) {
-    $users[] = [
-        'id' => nextId($users, 2),
-        'name' => 'BTC CLB Tin học',
-        'student_id' => 'BTC01',
-        'email' => 'btc@gmail.com',
-        'password' => password_hash('btc123', PASSWORD_DEFAULT),
-        'role' => 'organizer',
-        'club_id' => 1,
-    ];
-    saveJson('users.json', $users);
-}
-
-// Đồng bộ thông tin phiên đăng nhập và buộc đăng xuất nếu tài khoản bị xóa hoặc bị khóa
+// Kiểm tra phiên đăng nhập
 $user = null;
+
 if (!empty($_SESSION['user']['id'])) {
-    $me = find($users, $_SESSION['user']['id']);
+    $stmt = $pdo->prepare(
+        'SELECT
+            id,
+            student_code AS student_id,
+            full_name AS name,
+            email,
+            role,
+            club_id,
+            is_locked AS locked
+         FROM users
+         WHERE id = ?'
+    );
+
+    $stmt->execute([$_SESSION['user']['id']]);
+
+    $me = $stmt->fetch();
+
     if (!$me || !empty($me['locked'])) {
         unset($_SESSION['user']);
+
         if ($me && !empty($me['locked'])) {
             done('login', 'Tài khoản của bạn đã bị khóa.', [], 'error');
         }
     } else {
         $_SESSION['user'] = [
             'id' => (int)$me['id'],
-            'name' => (string)$me['name'],
-            'student_id' => (string)$me['student_id'],
-            'email' => (string)$me['email'],
-            'role' => (string)$me['role'],
+            'name' => $me['name'],
+            'student_id' => $me['student_id'],
+            'email' => $me['email'],
+            'role' => $me['role'],
             'club_id' => (int)($me['club_id'] ?? 0),
         ];
+
         $user = $_SESSION['user'];
-    }
-}
-
-if ($user !== null) {
-
-    $sql = 'SELECT id
-            FROM users
-            WHERE student_code = ?';
-
-    $stmt = $pdo->prepare($sql);
-
-    $stmt->execute([
-        $user['student_id']
-    ]);
-
-    $databaseUser = $stmt->fetch();
-
-    if ($databaseUser) {
-
-        $user['id'] = (int)$databaseUser['id'];
-
-    } else {
-
-        unset($_SESSION['user']);
-
-        $user = null;
     }
 }
 
@@ -173,7 +153,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (in_array($action, ['register_account', 'login', 'logout'], true)) {
-        $result = handleAuthAction($action, $users);
+        $result = handleAuthAction($action, $pdo);
         $errors = $result['errors'];
         $old = $result['old'];
         $page = $result['page'];
@@ -188,12 +168,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'attendance') {
             handleAttendanceAction($events, $registrations, $own);
         } elseif (in_array($action, ['save_club', 'delete_club'], true)) {
-            $result = handleClubAction($action, $clubs, $events, $isAdmin);
+            $result = handleClubAction($action, $pdo, $isAdmin);
             $errors = $result['errors'];
             $old = $result['old'];
             $page = $result['page'];
         } elseif (in_array($action, ['set_role', 'toggle_user'], true)) {
-            handleUserAction($action, $users, $clubs, $isAdmin);
+            handleUserAction($action, $pdo, $isAdmin);
         } else {
             done('dashboard', 'Thao tác không hợp lệ.', [], 'error');
         }

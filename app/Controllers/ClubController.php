@@ -2,18 +2,24 @@
 
 declare(strict_types=1);
 
-/**
- * Xử lý quản lý câu lạc bộ (chỉ dành cho Admin).
- *
- * @return array{errors: array<string,string>, old: array<string,mixed>, page: string}
- */
-function handleClubAction(string $action, array &$clubs, array $events, bool $isAdmin): array {
+function handleClubAction(
+    string $action,
+    PDO $pdo,
+    bool $isAdmin
+): array {
     if (!$isAdmin) {
         done('dashboard', 'Bạn không có quyền quản lý câu lạc bộ.', [], 'error');
     }
 
     $id = (int)($_POST['id'] ?? 0);
-    $existing = $id > 0 ? find($clubs, $id) : null;
+
+    $existing = null;
+
+    if ($id > 0) {
+        $stmt = $pdo->prepare('SELECT id FROM clubs WHERE id = ?');
+        $stmt->execute([$id]);
+        $existing = $stmt->fetch();
+    }
 
     if ($action === 'save_club') {
         $name = trim((string)($_POST['name'] ?? ''));
@@ -26,9 +32,11 @@ function handleClubAction(string $action, array &$clubs, array $events, bool $is
             'leader' => $leader,
             'description' => $description,
         ];
+
         $errors = [];
 
         $nameLen = mb_strlen($name, 'UTF-8');
+
         if ($name === '') {
             $errors['name'] = 'Vui lòng nhập tên câu lạc bộ.';
         } elseif ($nameLen < 2 || $nameLen > 100) {
@@ -36,6 +44,7 @@ function handleClubAction(string $action, array &$clubs, array $events, bool $is
         }
 
         $leaderLen = mb_strlen($leader, 'UTF-8');
+
         if ($leader === '') {
             $errors['leader'] = 'Vui lòng nhập tên chủ nhiệm.';
         } elseif ($leaderLen < 2 || $leaderLen > 100) {
@@ -46,39 +55,126 @@ function handleClubAction(string $action, array &$clubs, array $events, bool $is
             $errors['description'] = 'Mô tả không được vượt quá 500 ký tự.';
         }
 
-        if (!$errors) {
-            $item = [
-                'id' => $existing ? $id : nextId($clubs, 1),
-                'name' => $name,
-                'leader' => $leader,
-                'description' => $description,
-            ];
-            if ($existing) {
-                $clubs = array_map(
-                    fn(array $c): array => (int)$c['id'] === $id ? $item : $c,
-                    $clubs
-                );
-            } else {
-                $clubs[] = $item;
-            }
-            saveJson('clubs.json', $clubs);
-            done('clubs', $existing ? 'Đã cập nhật câu lạc bộ.' : 'Đã thêm câu lạc bộ mới.');
+        if ($id > 0 && !$existing) {
+            done('clubs', 'Không tìm thấy câu lạc bộ.', [], 'error');
         }
 
-        return ['errors' => $errors, 'old' => $old, 'page' => 'clubs'];
+        if (!$errors) {
+            try {
+                if ($existing) {
+                    $stmt = $pdo->prepare(
+                        'UPDATE clubs
+                         SET name = ?, leader = ?, description = ?
+                         WHERE id = ?'
+                    );
+
+                    $stmt->execute([
+                        $name,
+                        $leader,
+                        $description,
+                        $id
+                    ]);
+
+                    done('clubs', 'Đã cập nhật câu lạc bộ.');
+                } else {
+                    $stmt = $pdo->prepare(
+                        'INSERT INTO clubs (name, leader, description)
+                         VALUES (?, ?, ?)'
+                    );
+
+                    $stmt->execute([
+                        $name,
+                        $leader,
+                        $description
+                    ]);
+
+                    done('clubs', 'Đã thêm câu lạc bộ mới.');
+                }
+            } catch (PDOException $e) {
+                if ($e->getCode() === '23000') {
+                    $errors['name'] = 'Tên câu lạc bộ đã tồn tại.';
+                } else {
+                    throw $e;
+                }
+            }
+        }
+
+        return [
+            'errors' => $errors,
+            'old' => $old,
+            'page' => 'clubs'
+        ];
     }
 
     if ($action === 'delete_club') {
         if (!$existing) {
             done('clubs', 'Không tìm thấy câu lạc bộ.', [], 'error');
         }
-        foreach ($events as $ev) {
-            if ((int)($ev['club_id'] ?? 0) === $id) {
-                done('clubs', 'Không thể xóa: câu lạc bộ đang có sự kiện.', [], 'error');
-            }
+
+        $stmt = $pdo->prepare(
+            'SELECT COUNT(*) FROM events WHERE club_id = ?'
+        );
+
+        $stmt->execute([$id]);
+
+        if ((int)$stmt->fetchColumn() > 0) {
+            done(
+                'clubs',
+                'Không thể xóa: câu lạc bộ đang có sự kiện.',
+                [],
+                'error'
+            );
         }
-        $clubs = array_values(array_filter($clubs, fn(array $c): bool => (int)$c['id'] !== $id));
-        saveJson('clubs.json', $clubs);
+
+        $stmt = $pdo->prepare(
+            'SELECT COUNT(*) FROM users WHERE club_id = ?'
+        );
+
+        $stmt->execute([$id]);
+
+        if ((int)$stmt->fetchColumn() > 0) {
+            done(
+                'clubs',
+                'Không thể xóa: câu lạc bộ vẫn còn thành viên.',
+                [],
+                'error'
+            );
+        }
+
+        $stmt = $pdo->prepare(
+            'SELECT COUNT(*) FROM announcements WHERE club_id = ?'
+        );
+
+        $stmt->execute([$id]);
+
+        if ((int)$stmt->fetchColumn() > 0) {
+            done(
+                'clubs',
+                'Không thể xóa: câu lạc bộ vẫn còn thông báo.',
+                [],
+                'error'
+            );
+        }
+
+        try {
+            $stmt = $pdo->prepare(
+                'DELETE FROM clubs WHERE id = ?'
+            );
+
+            $stmt->execute([$id]);
+        } catch (PDOException $e) {
+            if ($e->getCode() === '23000') {
+                done(
+                    'clubs',
+                    'Không thể xóa câu lạc bộ vì vẫn còn dữ liệu liên quan.',
+                    [],
+                    'error'
+                );
+            }
+
+            throw $e;
+        }
+
         done('clubs', 'Đã xóa câu lạc bộ.');
     }
 

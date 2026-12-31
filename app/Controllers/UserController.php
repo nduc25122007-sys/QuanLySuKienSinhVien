@@ -2,51 +2,83 @@
 
 declare(strict_types=1);
 
-/**
- * Xử lý phân quyền và khóa/mở khóa tài khoản người dùng (chỉ dành cho Admin).
- */
-function handleUserAction(string $action, array &$users, array $clubs, bool $isAdmin): void {
+function handleUserAction(
+    string $action,
+    PDO $pdo,
+    bool $isAdmin
+): void {
     if (!$isAdmin) {
         done('dashboard', 'Bạn không có quyền quản lý tài khoản.', [], 'error');
     }
 
     $id = (int)($_POST['id'] ?? 0);
-    $target = find($users, $id);
 
-    if (!$target || ($target['role'] ?? '') === 'admin') {
+    $stmt = $pdo->prepare(
+        'SELECT id, role FROM users WHERE id = ?'
+    );
+    $stmt->execute([$id]);
+    $target = $stmt->fetch();
+
+    if (!$target || $target['role'] === 'admin') {
         done('users', 'Không thể thao tác với tài khoản này.', [], 'error');
     }
 
     if ($action === 'set_role') {
         $role = trim((string)($_POST['role'] ?? ''));
         $clubId = (int)($_POST['club_id'] ?? 0);
-        if (!in_array($role, ['student', 'organizer'], true)) {
+
+        if (!in_array($role, ['student', 'member', 'organizer'], true)) {
             done('users', 'Vai trò không hợp lệ.', [], 'error');
         }
-        if ($role === 'organizer' && !find($clubs, $clubId)) {
-            done('users', 'Hãy chọn câu lạc bộ hợp lệ cho Ban tổ chức.', [], 'error');
+
+        // Chuyển vai trò từ giao diện cũ sang database.
+        if ($role === 'student') {
+            $role = 'member';
         }
-        foreach ($users as &$u) {
-            if ((int)$u['id'] === $id) {
-                $u['role'] = $role;
-                $u['club_id'] = $role === 'organizer' ? $clubId : 0;
-                break;
+
+        if ($role === 'organizer') {
+            $stmt = $pdo->prepare(
+                'SELECT id FROM clubs WHERE id = ?'
+            );
+            $stmt->execute([$clubId]);
+
+            if (!$stmt->fetch()) {
+                done(
+                    'users',
+                    'Hãy chọn câu lạc bộ hợp lệ cho Ban tổ chức.',
+                    [],
+                    'error'
+                );
             }
+        } else {
+            $clubId = null;
         }
-        unset($u);
-        saveJson('users.json', $users);
+
+        $stmt = $pdo->prepare(
+            'UPDATE users
+             SET role = ?, club_id = ?
+             WHERE id = ? AND role <> ?'
+        );
+
+        $stmt->execute([
+            $role,
+            $clubId,
+            $id,
+            'admin'
+        ]);
+
         done('users', 'Đã cập nhật vai trò.');
     }
 
     if ($action === 'toggle_user') {
-        foreach ($users as &$u) {
-            if ((int)$u['id'] === $id) {
-                $u['locked'] = empty($u['locked']);
-                break;
-            }
-        }
-        unset($u);
-        saveJson('users.json', $users);
+        $stmt = $pdo->prepare(
+            'UPDATE users
+             SET is_locked = 1 - is_locked
+             WHERE id = ? AND role <> ?'
+        );
+
+        $stmt->execute([$id, 'admin']);
+
         done('users', 'Đã cập nhật trạng thái tài khoản.');
     }
 
