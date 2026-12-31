@@ -27,12 +27,6 @@ $users = loadJson('users.json', [[
     'club_id' => 0,
 ]]);
 
-$events = loadJson('events.json', [
-    ['id' => 101, 'club_id' => 1, 'name' => 'Ngày hội CLB IT', 'date' => '2026-12-25', 'time' => '08:00 - 11:00', 'place' => 'Hội trường A', 'description' => 'Gặp gỡ, giao lưu và khám phá các câu lạc bộ công nghệ.', 'status' => 'Sắp diễn ra', 'open' => true],
-    ['id' => 102, 'club_id' => 2, 'name' => 'Workshop Kỹ năng mềm', 'date' => '2026-12-28', 'time' => '14:00 - 16:00', 'place' => 'Phòng 101', 'description' => 'Rèn luyện kỹ năng giao tiếp và làm việc nhóm.', 'status' => 'Sắp diễn ra', 'open' => true],
-    ['id' => 103, 'club_id' => 2, 'name' => 'Gala Chào tân sinh viên', 'date' => '2027-01-05', 'time' => '18:00 - 21:00', 'place' => 'Sân trường', 'description' => 'Đêm giao lưu văn nghệ và kết nối sinh viên.', 'status' => 'Sắp diễn ra', 'open' => true],
-]);
-
 $registrations = loadJson('registrations.json', []);
 
 $clubs = loadJson('clubs.json', [
@@ -40,18 +34,7 @@ $clubs = loadJson('clubs.json', [
     ['id' => 2, 'name' => 'CLB Kỹ năng', 'leader' => 'Chưa cập nhật', 'description' => 'Rèn luyện kỹ năng mềm.'],
 ]);
 
-// Khởi tạo dữ liệu bổ sung một lần (không ghi đè file JSON ở mỗi request GET)
-$eventsDirty = false;
-foreach ($events as &$ev) {
-    if (!isset($ev['club_id'])) {
-        $ev['club_id'] = ((int)$ev['id'] === 101) ? 1 : 2;
-        $eventsDirty = true;
-    }
-}
-unset($ev);
-if ($eventsDirty) {
-    saveJson('events.json', $events);
-}
+// Khởi tạo tài khoản demo nếu chưa tồn tại
 
 if (!in_array('BTC01', array_column($users, 'student_id'), true)) {
     $users[] = [
