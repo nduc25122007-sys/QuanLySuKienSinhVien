@@ -166,7 +166,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $old = $result['old'];
             $page = $result['page'];
         } elseif ($action === 'attendance') {
-            handleAttendanceAction($events, $registrations, $own);
+            handleAttendanceAction($pdo, $events, $own);
         } elseif (in_array($action, ['save_club', 'delete_club'], true)) {
             $result = handleClubAction($action, $pdo, $isAdmin);
             $errors = $result['errors'];
